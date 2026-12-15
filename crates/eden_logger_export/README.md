@@ -6,7 +6,7 @@ OpenTelemetry Collector.
 
 ```toml
 [dependencies]
-eden_logger = { version = "0.1.2", features = ["sink", "log-info", "log-warn", "log-error", "log-internal"] }
+eden_logger = { version = "0.2.0", features = ["sink", "log-info", "log-warn", "log-error", "log-internal"] }
 eden_logger_export = "0.1.0"
 ```
 

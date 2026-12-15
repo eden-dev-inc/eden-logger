@@ -1,6 +1,6 @@
 [package]
 name = "eden_logger"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 rust-version.workspace = true
 description = "High-performance structured logging with compile-time tier gating."
@@ -52,6 +52,9 @@ function-name = ["dep:function_name", "eden_logger_macros/function-name"]
 
 # Enable the optional structured sink registry without requiring serialization.
 sink = ["dep:arc-swap"]
+
+# Optional bounded batches of declared and ordinary events.
+declared = ["sink"]
 
 # Enable serde derives and `EdenLog::to_json`. This continues to imply `sink`
 # for compatibility with releases where `install_sink` was gated by `serde`.

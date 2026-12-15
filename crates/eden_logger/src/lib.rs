@@ -7,12 +7,15 @@
 //!
 //! # Quick Start
 //!
+//! The examples work with the default features. To capture function names,
+//! enable `function-name`, add `function_name` to your application and annotate
+//! functions calling `ctx_with_trace!` with `#[function_name::named]`.
+//!
 //! ```rust
 //! use eden_logger::{log_info, ctx_with_trace, LogAudience, LogTarget};
-//! use function_name::named;
 //!
 //! // Basic logging with automatic trace context
-//! #[named]
+//! # #[cfg_attr(feature = "function-name", function_name::named)]
 //! fn my_function() {
 //!     let ctx = ctx_with_trace!();
 //!     log_info!(ctx, "Server started", audience = LogAudience::Internal);
@@ -86,7 +89,7 @@
 //!
 //! # Custom configuration - info/warn/error for both internal and client
 //! eden_logger = {
-//!     version = "0.1",
+//!     version = "0.2",
 //!     default-features = false,
 //!     features = ["log-info", "log-warn", "log-error", "log-internal", "log-client"]
 //! }
@@ -97,12 +100,11 @@
 //!
 //! ```rust
 //! use eden_logger::{ctx_with_trace, LogContext};
-//! use function_name::named;
 //!
-//! // Automatic trace context with function name (recommended)
-//! #[named]
+//! // Automatic trace context
+//! # #[cfg_attr(feature = "function-name", function_name::named)]
 //! fn my_function() {
-//!     let ctx = ctx_with_trace!();  // Extracts trace_id, span_id, and function name
+//!     let ctx = ctx_with_trace!();  // Extracts available trace and optional function context
 //!     // ... use ctx for logging
 //! }
 //!
@@ -118,9 +120,8 @@
 //!
 //! ```rust
 //! use eden_logger::{log_info, log_warn, log_error, ctx_with_trace, LogAudience};
-//! use function_name::named;
 //!
-//! #[named]
+//! # #[cfg_attr(feature = "function-name", function_name::named)]
 //! fn example() {
 //!     let ctx = ctx_with_trace!();
 //!
@@ -256,9 +257,8 @@
 //!
 //! ```rust
 //! use eden_logger::{log_info, ctx_with_trace, LogAudience};
-//! use function_name::named;
 //!
-//! #[named]
+//! # #[cfg_attr(feature = "function-name", function_name::named)]
 //! fn process_request(request_id: &str, user: &str) {
 //!     let ctx = ctx_with_trace!();
 //!
@@ -275,6 +275,8 @@
 //! ```
 
 pub mod context;
+#[cfg(feature = "declared")]
+pub mod declared;
 pub mod fields;
 pub mod filter;
 #[cfg(feature = "fast-telemetry-context")]
