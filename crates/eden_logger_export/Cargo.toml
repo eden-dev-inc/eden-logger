@@ -15,7 +15,7 @@ categories = ["development-tools::debugging"]
 all-features = true
 
 [dependencies]
-eden_logger = { version = "0.1.2", path = "../eden_logger", default-features = false, features = ["sink"] }
+eden_logger = { version = "0.2.0", path = "../eden_logger", default-features = false, features = ["sink"] }
 fast-telemetry = { workspace = true, features = ["otlp-logs"] }
 fast-telemetry-export = { workspace = true, features = ["otlp-logs"] }
 parking_lot.workspace = true
@@ -23,7 +23,7 @@ prost.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-eden_logger = { version = "0.1.2", path = "../eden_logger", default-features = false, features = ["sink", "log-info", "log-warn", "log-error", "log-internal"] }
+eden_logger = { version = "0.2.0", path = "../eden_logger", default-features = false, features = ["sink", "log-info", "log-warn", "log-error", "log-internal"] }
 flate2 = "1"
 hegeltest.workspace = true
 

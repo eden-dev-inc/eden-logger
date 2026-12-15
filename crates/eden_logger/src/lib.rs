@@ -86,7 +86,7 @@
 //!
 //! # Custom configuration - info/warn/error for both internal and client
 //! eden_logger = {
-//!     version = "0.1",
+//!     version = "0.2",
 //!     default-features = false,
 //!     features = ["log-info", "log-warn", "log-error", "log-internal", "log-client"]
 //! }
@@ -275,6 +275,8 @@
 //! ```
 
 pub mod context;
+#[cfg(feature = "declared")]
+pub mod declared;
 pub mod fields;
 pub mod filter;
 #[cfg(feature = "fast-telemetry-context")]

@@ -54,6 +54,113 @@ init(WriterConfig {
 {"ts":"2026-05-26T18:04:21.130Z","level":"INFO","audience":"INTERNAL","feature":"auth","fn":"login","msg":"Server started"}
 ```
 
+## Declared logs
+
+With the `declared` feature an application can send a template reference and
+ordered, typed arguments to its own consumer. The consumer can read those
+values directly or reconstruct the exact message on demand. This feature
+includes `sink` and adds no database, runtime or transport dependency.
+Enable the log levels and audiences you need alongside `declared`.
+
+```toml
+eden_logger = { version = "0.2", features = ["declared", "log-info", "log-internal"] }
+```
+
+```rust
+use eden_logger::{LogAudience, LogLevel};
+use eden_logger::declared::{
+    Context, Kind, Limits, Outcome, Parameter, Render, Sink, Source, Template, Value,
+};
+
+static READ: Template = Template {
+    id: "read.v1",
+    level: LogLevel::Info,
+    audience: LogAudience::Internal,
+    literals: &["Read ", " bytes from ", "."],
+    parameters: &[
+        Parameter {
+            name: "size", kind: Kind::U64, unit: Some("By"),
+            render: Render::Display, missing: None,
+        },
+        Parameter {
+            name: "path", kind: Kind::Text, unit: None,
+            render: Render::Quoted, missing: Some("an unknown file"),
+        },
+    ],
+};
+
+fn main() -> Result<(), eden_logger::declared::Error> {
+    let limits = Limits {
+        templates: 8, batches: 2, records: 128, values: 512, bytes: 32_768,
+    };
+    let (sink, reader) = Sink::new(limits)?;
+    let read = sink.register(&READ)?;
+    let mut batch = sink.batch(Source {
+        resource: &[("service.name", Value::Text("files"))],
+        scope_name: "io",
+        ..Source::default()
+    })?;
+    let context = Context {
+        timestamp_unix_nanos: 1_800_000_000_000_000_001,
+        observed_timestamp_unix_nanos: 1_800_000_000_000_000_002,
+        labels: &[("region", "west")],
+        ..Context::default()
+    };
+    if read.enabled() {
+        let path = String::from("notes.txt");
+        let result = batch.push(&read, context, &[Value::U64(42), Value::Text(&path)])?;
+        if result == Outcome::Staged {
+            batch.submit().expect("reader remains open");
+            let received = reader.recv()?;
+            let row = received.records().next().expect("one submitted row");
+            assert_eq!(row.template(), Some(&READ));
+            assert_eq!(row.arguments().next().expect("size").1, Value::U64(42));
+            assert_eq!(row.to_string(), "Read 42 bytes from \"notes.txt\".");
+        }
+    }
+    sink.shutdown();
+    Ok(())
+}
+```
+
+One sink registers each versioned ID against its complete immutable definition.
+Repeated registration returns the same declaration. Changing words, units,
+formatting, optionality, level or argument types requires a new ID. Each slot
+has a literal before it and the last slot has a trailing literal. `Value::Missing`
+is allowed only where `missing` supplies a replacement, including the empty
+string. The value remains distinguishable from present empty text.
+
+`Batch::push` and `push_raw` apply the level, audience and runtime gates.
+Use `Registered::enabled` before computing expensive arguments. Supply both
+Unix nanosecond clocks and any IDs, flags, labels and typed attributes in
+`Context`. The defaults leave clocks at zero and IDs absent. Use `push_raw`
+for exact unparsed UTF-8. `push_log` imports an already-emitted `EdenLog<R>`,
+including typed request fields, without filtering or counting it again.
+This is an explicit destination. Existing macros, writer settings, structured
+sink registrations and OTLP export keep their current behavior.
+
+### Capacity and shutdown
+
+- `Limits::storage_bytes()` checks the size of the backing buffers. Allow extra
+  space for the allocator, synchronization objects and caller-owned inputs.
+  `values` counts arguments, attributes and labels. `bytes` covers variable
+  data, including keys, IDs and source metadata. Static definitions live in
+  the application binary. A batch copies its resource and scope once.
+- A producer borrows inputs for one call and copies variable data once into
+  preallocated storage. A failed push rolls back the whole event. On `Full`,
+  submit a nonempty batch and retry in a fresh one. If an event cannot fit
+  an empty batch, report the refusal or handle it explicitly.
+- Submission moves storage in FIFO order. The same pool covers producer,
+  queued and reader-held batches. Dropping a received batch makes room for
+  another. No slot is available while all batches are in use. Handle `Full`
+  at acquisition without assuming a retry will succeed.
+- Submit quiet or partial batches before shutdown. Dropping the sink or calling
+  `shutdown` stops new admissions and lets the reader drain to `Error::Closed`.
+  Failed submission returns the unsent batch. Dropping the reader cancels
+  queued work. Submission acknowledges only an in-memory transfer. Persistence
+  and retries belong to the consumer.
+
+
 ## Compile-time tier gating
 
 Every log has both a **level** (`trace`/`debug`/`info`/`warn`/`error`) and an **audience**: Internal, Client, or Both. Audiences let you separate logs that are safe to surface to API consumers from operator-only diagnostics. Both axes are gated by Cargo features:
@@ -71,6 +178,7 @@ Every log has both a **level** (`trace`/`debug`/`info`/`warn`/`error`) and an **
 | `source-location` | Include `file!()` / `line!()` in output        |
 | `fast-telemetry-context` | Read trace/span IDs from `fast-telemetry` and expose grouped log counters |
 | `function-name`   | `ctx_with_trace!()` captures the enclosing function name (requires `#[function_name::named]` on the calling function; see [Trace context](#trace-context)) |
+| `declared`        | Enable [declared logs](#declared-logs) with reusable bounded batches. |
 | `sink`            | Enable the optional typed `install_sink` registry without enabling serialization. |
 | `serde`           | Enable serde derives and `EdenLog::to_json`; also implies `sink` for compatibility. |
 
@@ -80,10 +188,10 @@ Two convenience profiles ship in `Cargo.toml`:
 
 ```toml
 # All levels + both audiences + source location + function-name
-eden_logger = { version = "0.1", features = ["full"] }
+eden_logger = { version = "0.2", features = ["full"] }
 
 # info/warn/error, both audiences, fast-telemetry context + function-name
-eden_logger = { version = "0.1", features = ["production"] }
+eden_logger = { version = "0.2", features = ["production"] }
 ```
 
 ## Runtime level filter
@@ -148,9 +256,9 @@ If you don't need this, `R = ()` is the default and writes nothing extra. `LogCo
 When a `fast-telemetry` or OpenTelemetry span is active, `trace_id` and `span_id` are injected into every log emitted on that thread. Enable one (or both) sources via features:
 
 ```toml
-eden_logger = { version = "0.1", features = ["fast-telemetry-context"] }
+eden_logger = { version = "0.2", features = ["fast-telemetry-context"] }
 # or
-eden_logger = { version = "0.1", features = ["otel-context"] }
+eden_logger = { version = "0.2", features = ["otel-context"] }
 ```
 
 Select the active source at startup:
@@ -207,7 +315,7 @@ fn handle_request() {
 If you'd rather not annotate every function, turn the feature off:
 
 ```toml
-eden_logger = { version = "0.1", default-features = false, features = ["log-info", "log-internal"] }
+eden_logger = { version = "0.2", default-features = false, features = ["log-info", "log-internal"] }
 ```
 
 With `function-name` disabled, `ctx_with_trace!()` still captures trace/span IDs but skips the function-name field, with no `#[named]` required.
