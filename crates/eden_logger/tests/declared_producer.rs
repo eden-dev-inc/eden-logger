@@ -1,7 +1,7 @@
 //! Isolated producer allocation check. No I/O or reader work inside the sample.
 #![cfg(all(feature = "declared", feature = "log-info", feature = "log-internal"))]
 
-use eden_logger::declared::{Context, Kind, Limits, Outcome, Parameter, Render, Sink, Source, Template, Value};
+use eden_logger::declared::{Batch, Context, Kind, Limits, Outcome, Parameter, Render, Sink, Source, Template, Value};
 use eden_logger::{LogAudience, LogLevel};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -88,19 +88,34 @@ fn warm_recording_and_owned_handoff_do_not_allocate() {
     let handle = sink.register(&EVENT).expect("register");
     let name = String::from("readme.txt");
     let text = Value::Text(&name);
-    let mut warm = sink.batch(Source::default()).expect("warm");
-    assert_eq!(warm.push(&handle, Context::default(), &[Value::U64(1), text]), Ok(Outcome::Staged));
-    warm.submit().expect("submit");
-    drop(reader.recv().expect("returned"));
+    let stage_typed = |batch: &mut Batch| {
+        for n in 0..N as u64 {
+            let context = Context { timestamp_unix_nanos: n, ..Context::default() };
+            assert_eq!(batch.push(&handle, context, &[Value::U64(n), text]), Ok(Outcome::Staged));
+        }
+    };
+    let stage_raw = |batch: &mut Batch| {
+        for n in 0..N as u64 {
+            let context = Context { timestamp_unix_nanos: n, ..Context::default() };
+            let message = format!("read {n} bytes from {name}");
+            assert_eq!(batch.push_raw(EVENT.level, EVENT.audience, context, &message), Ok(Outcome::Staged));
+        }
+    };
+
+    // Touch all rows, value slots and used byte pages for both paths before
+    // sampling reuse. A single event would leave most of the buffers cold.
+    let warm = |stage: &dyn Fn(&mut Batch)| {
+        let mut batch = sink.batch(Source::default()).expect("warm");
+        stage(&mut batch);
+        batch.submit().expect("submit");
+        drop(reader.recv().expect("returned"));
+    };
+    warm(&stage_typed);
+    warm(&stage_raw);
 
     println!("events={N} backing_bytes={}", limits.storage_bytes().expect("size"));
     let mut declared = sink.batch(Source::default()).expect("reuse");
-    let typed = measure("declared", || {
-        for n in 0..N as u64 {
-            let context = Context { timestamp_unix_nanos: n, ..Context::default() };
-            assert_eq!(declared.push(&handle, context, &[Value::U64(n), text]), Ok(Outcome::Staged));
-        }
-    });
+    let typed = measure("declared", || stage_typed(&mut declared));
     assert_eq!(typed, (0, 0));
     assert_eq!(measure("submit", || declared.submit().expect("publish")), (0, 0));
     let batch = reader.recv().expect("read");
@@ -112,13 +127,7 @@ fn warm_recording_and_owned_handoff_do_not_allocate() {
     drop(batch);
 
     let mut raw = sink.batch(Source::default()).expect("returned");
-    measure("format and stage raw", || {
-        for n in 0..N as u64 {
-            let context = Context { timestamp_unix_nanos: n, ..Context::default() };
-            let message = format!("read {n} bytes from {name}");
-            assert_eq!(raw.push_raw(EVENT.level, EVENT.audience, context, &message), Ok(Outcome::Staged));
-        }
-    });
+    measure("format and stage raw", || stage_raw(&mut raw));
     assert_eq!(raw.records().len(), N);
     for (n, record) in raw.records().enumerate() {
         assert_eq!(record.raw(), Some(format!("read {n} bytes from {name}").as_str()));
