@@ -11,7 +11,7 @@ Planned releases: `eden_logger` 0.2.0 and `eden_logger_export` 0.1.0.
 - `eden_logger` 0.2.0 adds the opt-in `declared` sink. Register immutable
   templates once, then submit typed arguments and exact context in reusable,
   bounded batches. Consumers can also receive ordinary logs and raw text.
-
+  [PR #2](https://github.com/eden-dev-inc/eden-logger/pull/2)
 - Added `eden_logger_export`, a bounded Tokio OTLP/HTTP exporter with typed
   Eden-to-OTLP mapping, normal and reserved priority queues, count/byte/time
   batching, retained-byte admission budgets, OTLP-compliant retry and partial
